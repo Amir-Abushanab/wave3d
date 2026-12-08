@@ -18,7 +18,7 @@ export interface Poster {
   fadeOut(fadeMs: number): void;
   /** Re-show the poster instantly (used when a live wave is torn down back to the fallback). */
   show(): void;
-  /** Remove the poster element from the DOM. */
+  /** Undo what the shell did: remove an image it created, show again one it adopted. */
   remove(): void;
 }
 
@@ -40,6 +40,10 @@ export function setupPoster(
 ): Poster | null {
   let img = container.querySelector<HTMLImageElement>(`img[${POSTER_ATTR}]`);
   if (!img && !src) return null;
+  // An adopted SSR image is the page's, not the shell's: destroy leaves it in place and showing,
+  // for the next mount to adopt again. Removing it left a reconnected element, or React
+  // StrictMode's second mount, with no poster at all.
+  const owned = !img;
   if (!img) {
     img = document.createElement("img");
     img.setAttribute(POSTER_ATTR, "");
@@ -61,9 +65,20 @@ export function setupPoster(
     visibility: "visible",
   });
   const el = img;
+  // The timer that hides the poster at the end of a fade. Cleared by everything that shows the
+  // poster again, so a fade that ends after a fallback, or after the next mount adopted the
+  // image, can't hide it.
+  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  const show = (): void => {
+    clearTimeout(hideTimer);
+    el.style.transition = "";
+    el.style.opacity = "1";
+    el.style.visibility = "visible";
+  };
   return {
     el,
     fadeOut(fadeMs) {
+      clearTimeout(hideTimer);
       if (fadeMs <= 0) {
         el.style.opacity = "0";
         el.style.visibility = "hidden";
@@ -74,17 +89,14 @@ export function setupPoster(
       el.style.opacity = "0";
       // Hide after the fade so the (transparent) poster can never intercept anything; the timer is
       // rAF-independent so it still completes in a throttled/backgrounded tab.
-      setTimeout(() => {
+      hideTimer = setTimeout(() => {
         el.style.visibility = "hidden";
       }, fadeMs + 50);
     },
-    show() {
-      el.style.transition = "";
-      el.style.opacity = "1";
-      el.style.visibility = "visible";
-    },
+    show,
     remove() {
-      el.remove();
+      show();
+      if (owned) el.remove();
     },
   };
 }
