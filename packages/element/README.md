@@ -82,10 +82,14 @@ Two things that go with it: keep the encoder quality high enough that it does no
 
 ## Custom tag name
 
+Importing the package defines `<wave-3d>`. To use a tag of your own as well:
+
 ```ts
 import { register } from "@wave3d/element";
-register("my-wave"); // instead of the default <wave-3d>
+register("my-wave"); // <my-wave> now works like <wave-3d>
 ```
+
+Registering the same tag again does nothing. A tag that another element already holds throws.
 
 ## Credits
 
