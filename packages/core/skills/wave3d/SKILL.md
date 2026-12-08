@@ -401,6 +401,11 @@ The shell shows a poster immediately, then crossfades to the live wave.
 
 - **three is a peer** — you must install it (`>=0.180 <1`); `@types/three` for TypeScript.
 - **The container needs a size** — the wave fills it; give it width/height (e.g. `aspect-ratio`).
+- **Inline `display` beats your stylesheet** — `<wave-3d>` is `display: block` and
+  `position: relative` from `:host` rules that any page CSS overrides, and the `hidden` attribute
+  hides it. An inline `style="display:block"` (as in the quick start, where it holds the element's
+  size before its script runs) beats every stylesheet, so when page CSS has to hide the element,
+  set `display: block` in the stylesheet instead.
 - **Don't recreate per render** — in React, changing flat props/`config` updates the live wave in
   place; only a remount (or `handle.destroy()`) tears it down. (StrictMode double-mount is safe.)
 - **`waves` replaces wholesale** — config merges are shallow, so a `waves` array you pass replaces
