@@ -1,5 +1,13 @@
 # @wave3d/element
 
+## 0.11.5
+
+### Patch Changes
+
+- [#49](https://github.com/Amir-Abushanab/wave3d/pull/49) [`e657278`](https://github.com/Amir-Abushanab/wave3d/commit/e657278f788ab185a4c0f782585fd01dbc61302a) Thanks [@Amir-Abushanab](https://github.com/Amir-Abushanab)! - Docs: the agent skill and the element's README note that `<wave-3d>`'s `display: block` and `position: relative` are `:host` rules any page CSS overrides, that `hidden` hides it, and that an inline `display` beats every stylesheet, so a page whose CSS has to hide the element should set `display: block` in its stylesheet instead. The README's example now carries the inline `display:block` the other snippets have, which sizes the element before its script defines it.
+- Updated dependencies [[`e657278`](https://github.com/Amir-Abushanab/wave3d/commit/e657278f788ab185a4c0f782585fd01dbc61302a)]:
+  - @wave3d/core@0.11.5
+
 ## 0.11.4
 
 ### Patch Changes
