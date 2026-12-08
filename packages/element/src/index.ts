@@ -28,8 +28,49 @@ const ElementBase: typeof HTMLElement =
     ? HTMLElement
     : (function Wave3DElementBase() {} as unknown as typeof HTMLElement);
 
+/** The default-display sheet, one per tag name: `register()` takes a custom tag. */
+const defaultStyles = new Map<string, CSSStyleSheet>();
+
 /**
- * `<wave-3d>` — the framework-agnostic drop-in (Vue/Svelte/plain HTML). Light DOM, `display:block`.
+ * Give the element its default `display: block` from a stylesheet rule rather than an inline style.
+ * An inline style beats every stylesheet, so a page could not hide the element short of
+ * `!important`, and hiding it is how a page holds back the lazy start, which waits for the element
+ * to have a box. As a zero-specificity rule, it loses to any selector the page writes for the
+ * element.
+ *
+ * The sheet is adopted into the root the element is connected in: the document, or the shadow root
+ * of a component it sits inside. A constructed sheet, not a `<style>` element, so a strict CSP
+ * `style-src` cannot block it. Returns false where constructable stylesheets are missing (Safari
+ * before 16.4) or the root refuses the sheet (an element moved into another document).
+ */
+function adoptDefaultStyle(el: HTMLElement): boolean {
+  const root = el.getRootNode() as Document | ShadowRoot;
+  if (typeof CSSStyleSheet === "undefined" || !root.adoptedStyleSheets) return false;
+  try {
+    const tag = el.localName;
+    let sheet = defaultStyles.get(tag);
+    if (!sheet) {
+      const t = CSS.escape(tag);
+      sheet = new CSSStyleSheet();
+      // `:where()` keeps the specificity at zero. `hidden` is left to the browser's own
+      // `display: none`, except `until-found`, which the browser hides with `content-visibility`
+      // instead and which needs the block box to do it.
+      sheet.replaceSync(`:where(${t}:not([hidden]),${t}[hidden="until-found" i]){display:block}`);
+      defaultStyles.set(tag, sheet);
+    }
+    // First in the list, so the other adopted sheets outrank it too.
+    if (!root.adoptedStyleSheets.includes(sheet)) {
+      root.adoptedStyleSheets = [sheet, ...root.adoptedStyleSheets];
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `<wave-3d>` — the framework-agnostic drop-in (Vue/Svelte/plain HTML). Light DOM, `display:block`
+ * by default from a zero-specificity stylesheet rule, so the page's own CSS can override it.
  * Attributes: `config` (JSON), `src` (URL to a config JSON), `preset` (name), `poster`,
  * `poster-fit` (`fill` | `cover` | `contain`), `fade-ms`, `paused`, `lazy`, `webgl`. Also a
  * `config` property and a read-only `handle` getter. Emits `wave3d-ready` (detail = renderer) and
@@ -80,7 +121,8 @@ export class Wave3DElement extends ElementBase {
   }
 
   connectedCallback(): void {
-    if (!this.style.display) this.style.display = "block";
+    // Inline only where the sheet can't be adopted, and never over a display the page set inline.
+    if (!adoptDefaultStyle(this) && !this.style.display) this.style.display = "block";
     void this.#mount();
   }
 

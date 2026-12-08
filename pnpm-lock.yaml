@@ -318,6 +318,13 @@ importers:
       three:
         specifier: '>=0.180 <1'
         version: 0.187.0
+    devDependencies:
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@24.19.2)(jsdom@31.0.1)(vite@8.4.0(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/react:
     dependencies:
