@@ -1,5 +1,13 @@
 # @wave3d/react
 
+## 0.11.6
+
+### Patch Changes
+
+- [#51](https://github.com/Amir-Abushanab/wave3d/pull/51) [`e637e9a`](https://github.com/Amir-Abushanab/wave3d/commit/e637e9a42a21d7935fff39cd5994e5c46bc60be1) Thanks [@Amir-Abushanab](https://github.com/Amir-Abushanab)! - A string `preset` that finished loading after a newer config no longer overwrites it. A config that needed no preset chunk (a function preset, or none) is set at once, so an older string preset still loading used to land after it and win; now only the newest config reaches the wave.
+- Updated dependencies [[`e637e9a`](https://github.com/Amir-Abushanab/wave3d/commit/e637e9a42a21d7935fff39cd5994e5c46bc60be1)]:
+  - @wave3d/core@0.11.6
+
 ## 0.11.5
 
 ### Patch Changes
