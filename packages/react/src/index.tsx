@@ -155,6 +155,8 @@ export function Wave3D(props: Wave3DProps): ReactElement {
   const { className, style, children } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<WaveHandle | null>(null);
+  /** Counts the configs pushed to the handle, so only the newest lands (see the effect below). */
+  const pushRef = useRef(0);
   // Keep the latest callbacks in a ref so they never force a remount.
   const cbRef = useRef<Pick<Wave3DProps, "onReady" | "onFallback">>({});
   cbRef.current.onReady = props.onReady;
@@ -165,7 +167,6 @@ export function Wave3D(props: Wave3DProps): ReactElement {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    let cancelled = false;
     const options: WaveOptions = {
       poster: props.poster,
       posterFit: props.posterFit,
@@ -176,16 +177,10 @@ export function Wave3D(props: Wave3DProps): ReactElement {
       onReady: (r) => cbRef.current.onReady?.(r),
       onFallback: (reason) => cbRef.current.onFallback?.(reason),
     };
+    // A string preset loads asynchronously, and the effect below, which runs on mount too, sets it.
     const handle = createWave(container, buildConfig(syncBase(props.preset), props), options);
     handleRef.current = handle;
-    // A string preset resolves asynchronously; stage/set the real config once it loads.
-    if (typeof props.preset === "string") {
-      void resolveBase(props.preset).then((base) => {
-        if (!cancelled && handleRef.current === handle) handle.set(buildConfig(base, props));
-      });
-    }
     return () => {
-      cancelled = true;
       handle.destroy();
       handleRef.current = null;
     };
@@ -197,8 +192,13 @@ export function Wave3D(props: Wave3DProps): ReactElement {
   useEffect(() => {
     const handle = handleRef.current;
     if (!handle) return;
+    const push = ++pushRef.current;
     const apply = (base: StudioConfig): void => {
-      if (handleRef.current === handle) handle.set(buildConfig(base, props));
+      // Only onto the live handle, and only if no newer config came since: a string preset that
+      // is still loading must not land over one that needed no wait and so got there first.
+      if (handleRef.current === handle && pushRef.current === push) {
+        handle.set(buildConfig(base, props));
+      }
     };
     if (typeof props.preset === "string") void resolveBase(props.preset).then(apply);
     else apply(syncBase(props.preset));

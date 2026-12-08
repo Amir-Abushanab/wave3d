@@ -101,6 +101,20 @@ export class Wave3DElement extends ElementBase {
   #config: Partial<StudioConfig> = {};
   #debounce?: ReturnType<typeof setTimeout>;
   /**
+   * Which connect the mount in flight belongs to. `#mount` awaits the config, and a disconnect and
+   * reconnect during that await start a second mount: without this check both would finish, and
+   * the first handle would be overwritten without being destroyed, a renderer nothing can reach.
+   * Every connect and disconnect bumps it, so a mount that resolves after either is dropped.
+   */
+  #mountId = 0;
+  /**
+   * Bumped by every change to what the config is built from: the `config` property and every
+   * attribute but `paused`. A build that resolves after a newer change is stale. An update drops
+   * it, since the update that change scheduled applies the newer config. A mount still makes its
+   * handle from it, then schedules that update itself: the change came when there was no handle.
+   */
+  #configVersion = 0;
+  /**
    * The shadow root that carries the `:host` defaults: one slot and nothing else, so everything the
    * element renders stays in the light DOM, where the page's CSS reaches it as before. Closed, so
    * `shadowRoot` still reads null. Made on the first connect that has a sheet to adopt; null when
@@ -140,14 +154,14 @@ export class Wave3DElement extends ElementBase {
   }
   set config(value: Partial<StudioConfig>) {
     this.#config = value ?? {};
-    this.#scheduleUpdate();
+    this.#configChanged();
   }
 
   connectedCallback(): void {
     // The inline default is only the fallback now, for where the `:host` one can't be had, and it
     // still never overrides a display the page set inline.
     if (!this.#styleHost() && !this.style.display) this.style.display = "block";
-    void this.#mount();
+    void this.#mount(++this.#mountId);
   }
 
   /**
@@ -173,24 +187,23 @@ export class Wave3DElement extends ElementBase {
   }
 
   disconnectedCallback(): void {
+    this.#mountId++; // drop a mount still waiting for its config
     clearTimeout(this.#debounce);
     this.#handle?.destroy();
     this.#handle = null;
   }
 
   attributeChangedCallback(name: string): void {
-    if (!this.#handle) return;
-    if (name === "paused") {
-      if (this.#boolAttr("paused")) this.#handle.pause();
-      else this.#handle.play();
-    } else {
-      this.#scheduleUpdate();
-    }
+    if (name !== "paused") this.#configChanged();
+    else if (this.#boolAttr("paused")) this.#handle?.pause();
+    else this.#handle?.play(); // with no handle yet, the mount reads the attribute itself
   }
 
-  async #mount(): Promise<void> {
+  async #mount(id: number): Promise<void> {
+    const version = this.#configVersion;
     const config = await this.#buildConfig();
-    if (!this.isConnected) return; // disconnected while the config resolved
+    // Disconnected while the config resolved, or connected again, which started a newer mount.
+    if (id !== this.#mountId || !this.isConnected) return;
     const options: WaveOptions = {
       poster: this.getAttribute("poster") ?? undefined,
       posterFit: (this.getAttribute("poster-fit") as WaveOptions["posterFit"]) ?? undefined,
@@ -206,6 +219,9 @@ export class Wave3DElement extends ElementBase {
         this.dispatchEvent(new CustomEvent("wave3d-fallback", { detail: reason })),
     };
     this.#handle = createWave(this, config, options);
+    // A change while the config resolved had no handle to update, and may have come too late for
+    // `config` (a `src` already being fetched, say).
+    if (version !== this.#configVersion) this.#scheduleUpdate();
   }
 
   /** default ← preset ← src JSON ← config attribute ← config property. */
@@ -228,6 +244,12 @@ export class Wave3DElement extends ElementBase {
     return base;
   }
 
+  /** The config's sources changed: update a live handle, or leave it to the mount in flight. */
+  #configChanged(): void {
+    this.#configVersion++;
+    if (this.#handle) this.#scheduleUpdate();
+  }
+
   #scheduleUpdate(): void {
     clearTimeout(this.#debounce);
     this.#debounce = setTimeout(() => {
@@ -238,7 +260,12 @@ export class Wave3DElement extends ElementBase {
   async #update(): Promise<void> {
     const handle = this.#handle;
     if (!handle) return;
-    handle.set(await this.#buildConfig());
+    const version = this.#configVersion;
+    const config = await this.#buildConfig();
+    // Destroyed or remounted while the config resolved, or changed again since: the update that
+    // change scheduled has the newer config, and this one must not land after it.
+    if (this.#handle !== handle || version !== this.#configVersion) return;
+    handle.set(config);
   }
 
   /**

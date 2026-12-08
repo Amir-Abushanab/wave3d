@@ -130,7 +130,8 @@ export interface WaveHandle {
   recenterTilt(): void;
   play(): void;
   pause(): void;
-  /** Safe to call in any state (aborts a pending upgrade, disposes a live renderer, removes the poster). */
+  /** Safe to call in any state: aborts a pending upgrade, disposes the renderer, and removes the
+   *  poster it made. An adopted SSR poster stays in place, showing, for the next mount. */
   destroy(): void;
 }
 
@@ -200,6 +201,8 @@ export function createWaveImpl(
   let tiltRequested = false;
 
   let aborted = false;
+  /** True while a renderer that has been built runs its `init()`: see `destroy()`. */
+  let starting = false;
   let io: IntersectionObserver | null = null;
   let lostTimer: ReturnType<typeof setTimeout> | undefined;
   let lossCount = 0;
@@ -258,19 +261,24 @@ export function createWaveImpl(
     }
     if (aborted) return;
 
-    const full: StudioConfig = { ...core.createDefaultConfig(), ...staged };
-    const rendererOptions: WaveRendererOptions = { respectReducedMotion };
     // The TSL backend lives behind its own dynamic import so `three/webgpu` never enters the eager
     // graph. If that chunk fails to load, or WebGPU turns out to be unusable under "auto", fall
     // back to the GLSL renderer rather than the poster — it renders the same scene either way.
     const Backend = await resolveBackend();
-    renderer = new Backend(container, full, rendererOptions);
-    await renderer.init(); // no-op on WebGL; starts the backend on WebGPU
-    if (aborted) {
-      renderer.dispose();
-      renderer = null;
-      return;
+    if (aborted) return; // destroyed while the backend loaded: build nothing
+    // Read the staged config only now, so what set() staged while the backend loaded is in it.
+    const full: StudioConfig = { ...core.createDefaultConfig(), ...staged };
+    const rendererOptions: WaveRendererOptions = { respectReducedMotion };
+    const next = new Backend(container, full, rendererOptions);
+    renderer = next;
+    starting = true;
+    try {
+      await next.init(); // no-op on WebGL; starts the backend on WebGPU
+    } finally {
+      starting = false;
+      if (aborted) next.dispose(); // destroy() came during init and left the dispose to here
     }
+    if (aborted) return;
     const canvas = renderer.renderer.domElement;
     canvas.addEventListener("webglcontextlost", onContextLost, false);
     canvas.addEventListener("webglcontextrestored", onContextRestored, false);
@@ -387,7 +395,15 @@ export function createWaveImpl(
       io?.disconnect();
       io = null;
       clearTimeout(lostTimer);
-      teardownRenderer();
+      if (starting && renderer) {
+        // Mid-init, the dispose waits for upgrade(), once init settles: the WebGPU backend's init
+        // carries on after its await and would draw onto a renderer disposed under it. Its canvas
+        // leaves the page now, so a reconnect never finds two.
+        renderer.renderer.domElement.remove();
+        renderer = null;
+      } else {
+        teardownRenderer();
+      }
       poster?.remove();
     },
   };
