@@ -537,13 +537,16 @@ body {
 
 /* The mark is a LETTER in that sentence, not an icon beside it: it sits ON the baseline (which is
    what `baseline` does to a replaced element — bottom edge on the baseline), and `margin-right` is
-   the sliver of sidebearing the drawing does not carry. 1.3em is the 1.85x cap-height the lockup
-   runs at on principlestash.com — the mascot is a drop cap, not a letter matched to the x-height.
-   Measured, not guessed: at 11px text the cap is 7.75px and the mark 14.3px. */
+   the sliver of sidebearing the drawing does not carry. The letter is 1.3em, the 1.85x cap-height
+   the lockup runs at on principlestash.com — the mascot is a drop cap, not a letter matched to the
+   x-height. The robot P is cut at exactly the size it is shown (11x17 beside 11px type), one file
+   per pixel density, so it is never scaled; its antenna rises above the letter's 1.3em, and the
+   negative margin keeps that from growing the line box. */
 #panel .wv-credit img {
   display: inline-block;
-  width: auto;
-  height: 1.3em;
+  width: 11px;
+  height: 17px;
+  margin-top: calc(1.3em - 17px);
   margin-right: 0.06em;
   vertical-align: baseline;
 }

@@ -1,6 +1,8 @@
 import { Pane } from "tweakpane";
 import waveStudioLogoUrl from "../assets/favicon.png?inline";
-import principleStashMarkUrl from "../assets/principle-stash.svg?inline";
+import principleStashMark1x from "../assets/principle-stash-mark-dark@1x.png?inline";
+import principleStashMark2x from "../assets/principle-stash-mark-dark@2x.png?inline";
+import principleStashMark3x from "../assets/principle-stash-mark-dark@3x.png?inline";
 import { injectStyleOnce } from "../util/dom";
 import { flashButtonSuccess, flashButtonError } from "./buttonFeedback";
 import { showPathHints, showWaveHints } from "./PathHintBar";
@@ -3179,10 +3181,11 @@ export class ControlPanel {
     credit.target = "_blank";
     credit.rel = "noopener noreferrer";
     const creditMark = document.createElement("img");
-    creditMark.src = principleStashMarkUrl;
+    creditMark.src = principleStashMark1x;
+    creditMark.srcset = `${principleStashMark2x} 2x, ${principleStashMark3x} 3x`;
     creditMark.alt = "P";
     creditMark.width = 11;
-    creditMark.height = 15;
+    creditMark.height = 17;
     credit.append("A ", creditMark, "rinciple\u00a0Stash project");
     paneContent.appendChild(credit);
     // Seat the search at the top of the pane content now that all the folders are in place.
