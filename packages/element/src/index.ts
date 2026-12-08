@@ -28,49 +28,62 @@ const ElementBase: typeof HTMLElement =
     ? HTMLElement
     : (function Wave3DElementBase() {} as unknown as typeof HTMLElement);
 
-/** The default-display sheet, one per tag name: `register()` takes a custom tag. */
-const defaultStyles = new Map<string, CSSStyleSheet>();
+/**
+ * The element's defaults, as `:host` rules (see `#styleHost`):
+ *
+ * - `display: block`. Not for `[hidden]`: an author `:host` rule would beat the browser's own
+ *   `display: none` for it. `hidden="until-found"` keeps the block, because the browser hides that
+ *   one with `content-visibility` instead, which needs the block box.
+ * - `position: relative`, which makes the element the containing block of the poster that covers
+ *   the canvas. Here, core's `ensurePositioned` finds a position already set and never writes its
+ *   inline one, so the page's CSS can change the position at any time.
+ */
+const HOST_CSS =
+  ':host(:not([hidden])),:host([hidden="until-found" i]){display:block}:host{position:relative}';
 
 /**
- * Give the element its default `display: block` from a stylesheet rule rather than an inline style.
- * An inline style beats every stylesheet, so a page could not hide the element short of
- * `!important`, and hiding it is how a page holds back the lazy start, which waits for the element
- * to have a box. As a zero-specificity rule, it loses to any selector the page writes for the
- * element.
+ * Each document's sheet of `HOST_CSS`. A `:host` rule is the weakest thing an author stylesheet
+ * can say about an element: the cascade settles a shadow tree against the tree outside it before
+ * it compares layers, specificity or order, and for normal declarations the outside wins. So any
+ * page rule beats it, a plain `wave-3d { display: none }`, a `:where()` one and one in an `@layer`
+ * (Tailwind 4's `hidden`) included, and an element nothing styles is still a block.
  *
- * The sheet is adopted into the root the element is connected in: the document, or the shadow root
- * of a component it sits inside. A constructed sheet, not a `<style>` element, so a strict CSP
- * `style-src` cannot block it. Returns false where constructable stylesheets are missing (Safari
- * before 16.4) or the root refuses the sheet (an element moved into another document).
+ * It replaced an inline `display: block`, which beat every one of those: a stylesheet that hid the
+ * element to hold back its lazy start never applied, and the wave mounted while hidden. A rule in
+ * a sheet adopted by the document would not have been enough either: it outranks any author rule
+ * in a layer, and one of zero specificity.
+ *
+ * Constructed and adopted rather than a `<style>` element, which a strict CSP `style-src` blocks.
+ * One per document, because a constructed sheet can only be adopted in the document it was made
+ * for. Null where the browser has no constructable stylesheets (Safari before 16.4) or the
+ * document has no window.
  */
-function adoptDefaultStyle(el: HTMLElement): boolean {
-  const root = el.getRootNode() as Document | ShadowRoot;
-  if (typeof CSSStyleSheet === "undefined" || !root.adoptedStyleSheets) return false;
-  try {
-    const tag = el.localName;
-    let sheet = defaultStyles.get(tag);
-    if (!sheet) {
-      const t = CSS.escape(tag);
-      sheet = new CSSStyleSheet();
-      // `:where()` keeps the specificity at zero. `hidden` is left to the browser's own
-      // `display: none`, except `until-found`, which the browser hides with `content-visibility`
-      // instead and which needs the block box to do it.
-      sheet.replaceSync(`:where(${t}:not([hidden]),${t}[hidden="until-found" i]){display:block}`);
-      defaultStyles.set(tag, sheet);
+const hostSheets = new WeakMap<Document, CSSStyleSheet | null>();
+
+function hostSheet(doc: Document): CSSStyleSheet | null {
+  let sheet = hostSheets.get(doc);
+  if (sheet === undefined) {
+    sheet = null;
+    try {
+      const view = doc.defaultView;
+      if (view && "adoptedStyleSheets" in view.ShadowRoot.prototype) {
+        sheet = new view.CSSStyleSheet();
+        sheet.replaceSync(HOST_CSS);
+      }
+    } catch {
+      sheet = null;
     }
-    // First in the list, so the other adopted sheets outrank it too.
-    if (!root.adoptedStyleSheets.includes(sheet)) {
-      root.adoptedStyleSheets = [sheet, ...root.adoptedStyleSheets];
-    }
-    return true;
-  } catch {
-    return false;
+    hostSheets.set(doc, sheet);
   }
+  return sheet;
 }
 
+/** Marks this package's element classes, so another copy of the package counts as the same element. */
+const BRAND = Symbol.for("@wave3d/element");
+
 /**
- * `<wave-3d>` — the framework-agnostic drop-in (Vue/Svelte/plain HTML). Light DOM, `display:block`
- * by default from a zero-specificity stylesheet rule, so the page's own CSS can override it.
+ * `<wave-3d>` — the framework-agnostic drop-in (Vue/Svelte/plain HTML). Renders into its light DOM,
+ * and is `display: block; position: relative` unless the page's CSS says otherwise (see `HOST_CSS`).
  * Attributes: `config` (JSON), `src` (URL to a config JSON), `preset` (name), `poster`,
  * `poster-fit` (`fill` | `cover` | `contain`), `fade-ms`, `paused`, `lazy`, `webgl`. Also a
  * `config` property and a read-only `handle` getter. Emits `wave3d-ready` (detail = renderer) and
@@ -81,9 +94,19 @@ export class Wave3DElement extends ElementBase {
     return [...OBSERVED];
   }
 
+  /** See `register`: how a tag defined by another copy of this package is told apart. */
+  static readonly [BRAND] = true;
+
   #handle: WaveHandle | null = null;
   #config: Partial<StudioConfig> = {};
   #debounce?: ReturnType<typeof setTimeout>;
+  /**
+   * The shadow root that carries the `:host` defaults: one slot and nothing else, so everything the
+   * element renders stays in the light DOM, where the page's CSS reaches it as before. Closed, so
+   * `shadowRoot` still reads null. Made on the first connect that has a sheet to adopt; null when
+   * the markup had already given the element a shadow root.
+   */
+  #root?: ShadowRoot | null;
 
   /** The live shell handle (null before connect / after disconnect). */
   get handle(): WaveHandle | null {
@@ -121,9 +144,32 @@ export class Wave3DElement extends ElementBase {
   }
 
   connectedCallback(): void {
-    // Inline only where the sheet can't be adopted, and never over a display the page set inline.
-    if (!adoptDefaultStyle(this) && !this.style.display) this.style.display = "block";
+    // The inline default is only the fallback now, for where the `:host` one can't be had, and it
+    // still never overrides a display the page set inline.
+    if (!this.#styleHost() && !this.style.display) this.style.display = "block";
     void this.#mount();
+  }
+
+  /**
+   * Put the `:host` defaults in place, before the mount reads the element's position. On every
+   * connect, not just the first: moving the element to another document empties its shadow root's
+   * adopted sheets, and only a sheet made for that document can go back in. False where there is
+   * no sheet, or no shadow root of our own for it.
+   */
+  #styleHost(): boolean {
+    const sheet = hostSheet(this.ownerDocument);
+    if (!sheet) return false;
+    if (this.#root === undefined) {
+      try {
+        this.#root = this.attachShadow({ mode: "closed" });
+        this.#root.append(this.ownerDocument.createElement("slot"));
+      } catch {
+        this.#root = null; // a shadow root declared in the markup is already there
+      }
+    }
+    if (!this.#root) return false;
+    if (!this.#root.adoptedStyleSheets.includes(sheet)) this.#root.adoptedStyleSheets = [sheet];
+    return true;
   }
 
   disconnectedCallback(): void {
@@ -223,15 +269,29 @@ function parseJson(json: string | null): Partial<StudioConfig> {
   }
 }
 
-/** Define the element (idempotent, SSR/Node-import-safe). */
+/**
+ * Define the element under `tag`. Importing the package has already defined `<wave-3d>`, so this
+ * is for a tag of your own: `register("my-wave")` defines `<my-wave>` as well.
+ *
+ * Idempotent: a tag that already holds this element, from this copy of the package or another,
+ * returns quietly. A tag that some other element holds throws. Every tag but `wave-3d` gets a
+ * subclass of its own, because a registry takes each constructor under one name only and
+ * `<wave-3d>` has {@link Wave3DElement}. A no-op where there is no `customElements` (SSR, Node).
+ */
 export function register(tag = "wave-3d"): void {
   if (typeof window === "undefined" || typeof customElements === "undefined") return;
-  if (!customElements.get(tag)) customElements.define(tag, Wave3DElement);
+  const existing = customElements.get(tag);
+  if (existing) {
+    if (BRAND in existing) return;
+    throw new Error(`register("${tag}"): <${tag}> is already defined by another element.`);
+  }
+  customElements.define(tag, tag === "wave-3d" ? Wave3DElement : class extends Wave3DElement {});
 }
 
 // Self-register on import so a bare `import "@wave3d/element"` makes <wave-3d> work. Guarded so
-// importing under Node (SSR) is a no-op rather than a ReferenceError.
-register();
+// importing under Node (SSR) is a no-op rather than a ReferenceError, and quiet when the tag is
+// already taken: by another copy of this package that got there first, or by anything else.
+if (typeof customElements !== "undefined" && !customElements.get("wave-3d")) register();
 
 export type {
   StudioConfig,
