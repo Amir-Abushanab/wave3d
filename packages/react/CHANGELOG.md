@@ -1,5 +1,12 @@
 # @wave3d/react
 
+## 0.11.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @wave3d/core@0.11.3
+
 ## 0.11.2
 
 ### Patch Changes
