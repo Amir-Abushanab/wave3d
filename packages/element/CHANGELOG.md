@@ -1,5 +1,13 @@
 # @wave3d/element
 
+## 0.11.6
+
+### Patch Changes
+
+- [#51](https://github.com/Amir-Abushanab/wave3d/pull/51) [`e637e9a`](https://github.com/Amir-Abushanab/wave3d/commit/e637e9a42a21d7935fff39cd5994e5c46bc60be1) Thanks [@Amir-Abushanab](https://github.com/Amir-Abushanab)! - `<wave-3d>` no longer mounts twice. Removed and re-added while its config was still resolving (a `preset` import, a `src` fetch, or only the microtask its mount awaits, so a move in the same task it connected in was enough), it ran both mounts: two renderers and two canvases in one element, and the first renderer leaked, still alive after the element disconnected. A mount that resolves after a disconnect or a newer connect is now dropped, so an element has at most one renderer and none once it has disconnected. Config changes keep their order too: an update whose `src` answers after a newer change's no longer lands over it, and a `config`, `preset` or `src` change made before the first config had resolved is applied once the element mounts instead of being lost.
+- Updated dependencies [[`e637e9a`](https://github.com/Amir-Abushanab/wave3d/commit/e637e9a42a21d7935fff39cd5994e5c46bc60be1)]:
+  - @wave3d/core@0.11.6
+
 ## 0.11.5
 
 ### Patch Changes
