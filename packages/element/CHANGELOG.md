@@ -1,5 +1,15 @@
 # @wave3d/element
 
+## 0.11.4
+
+### Patch Changes
+
+- [#47](https://github.com/Amir-Abushanab/wave3d/pull/47) [`d1a2226`](https://github.com/Amir-Abushanab/wave3d/commit/d1a22261116cedc784fb434900f2e24cf20a541b) Thanks [@Amir-Abushanab](https://github.com/Amir-Abushanab)! - `<wave-3d>`'s defaults now come from a `:host` rule in a closed shadow root of its own, so every page rule for the element wins over them. That includes a rule in an `@layer` (Tailwind 4's `hidden`) or one of zero specificity, both of which 0.11.3's document-level `:where()` rule still beat. The shadow root holds a single `<slot>`: everything the element renders stays in its light DOM, `el.shadowRoot` is still null, and the element, its canvas and its poster lay out exactly as before. The same rule sets `position: relative`, so the shell no longer writes an inline `position` onto the element, and the page can change it at any time. Where there are no constructable stylesheets, or the markup already gave the element a shadow root, the inline `display: block` stays as the fallback.
+
+- [#47](https://github.com/Amir-Abushanab/wave3d/pull/47) [`d1a2226`](https://github.com/Amir-Abushanab/wave3d/commit/d1a22261116cedc784fb434900f2e24cf20a541b) Thanks [@Amir-Abushanab](https://github.com/Amir-Abushanab)! - `register("my-wave")` works. It threw `NotSupportedError`, because importing the package had already defined the same constructor as `<wave-3d>`; every other tag now gets a subclass of its own. Registering a tag again returns quietly, also when another copy of the package defined it, and a tag held by an unrelated element throws an error that says so.
+- Updated dependencies []:
+  - @wave3d/core@0.11.4
+
 ## 0.11.3
 
 ### Patch Changes
