@@ -21,8 +21,10 @@ Importing the package registers `<wave-3d>` for you:
   import "@wave3d/element";
 </script>
 
-<wave-3d preset="Hero" poster="/wave.png" style="width:480px;height:270px"></wave-3d>
+<wave-3d preset="Hero" poster="/wave.png" style="display:block;width:480px;height:270px"></wave-3d>
 ```
+
+It renders into its light DOM, and is `display: block` and `position: relative` unless your CSS says otherwise: both are `:host` rules, which any page rule overrides. A stylesheet's `display: none` hides it, as does the `hidden` attribute, and a hidden element's lazy start waits until it shows. The inline `display:block` above gives the element its size before the script has defined it (until then it is an inline box, which ignores `width` and `height`). An inline style beats every stylesheet, though, so where page CSS needs to hide the element, put that `display: block` in the stylesheet instead.
 
 ## Attributes & properties
 
