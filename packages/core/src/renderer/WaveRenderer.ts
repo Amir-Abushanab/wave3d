@@ -165,6 +165,13 @@ export interface WaveRendererOptions {
    * full frame). Default false.
    */
   skipIntroRamp?: boolean;
+  /**
+   * Hold the first frame until `init()` has compiled the shaders in the background (WebGL; the
+   * WebGPU backend always waits for `init()`). Without it a first frame on a cold shader cache waits
+   * for every shader to link, holding the page's frames. `createWave` and `<wave-3d>` set it; a
+   * renderer constructed directly draws at once, as before. Default false.
+   */
+  precompile?: boolean;
 }
 
 /**
@@ -474,6 +481,8 @@ export class WaveRenderer {
   private outputSize?: { width: number; height: number };
 
   constructor(container: HTMLElement, config: StudioConfig, options: WaveRendererOptions = {}) {
+    // Nothing drawn until init() has compiled what the first frame needs (see `precompile`).
+    if (options.precompile) this.ready = false;
     this.container = container;
     this.config = ensureStudioConfig(config);
     this.respectReducedMotion = options.respectReducedMotion ?? true;
@@ -570,10 +579,78 @@ export class WaveRenderer {
   }
 
   /**
-   * Await any asynchronous backend startup. A no-op on WebGL; the WebGPU subclass overrides it to
-   * `await renderer.init()` and then draw the first frame. Safe to call more than once.
+   * Await any asynchronous backend startup. On WebGL it compiles the scene's and the post passes'
+   * shaders in the background (`compileAsync`, `KHR_parallel_shader_compile`): a first frame drawn
+   * with shaders the browser hasn't seen (a cold shader cache: a first visit, a browser or driver
+   * update) waited for every link, holding the page's frames for most of a second. The WebGPU
+   * subclass overrides it to `await renderer.init()` and then draw the first frame. Safe to call
+   * more than once.
    */
-  async init(): Promise<void> {}
+  async init(): Promise<void> {
+    if (this.ready) return;
+    await this.precompile();
+    this.ready = true;
+    // The constructor's buildWaves()/resize() skipped their renderOnce(): draw now.
+    this.resize();
+    this.refresh();
+  }
+
+  /**
+   * Compiles what the first frame draws without waiting on it. The composer runs once with a
+   * renderer that records each draw (what, with which camera, into which target) instead of drawing:
+   * each pass sets its material up as it would for a real frame (the output pass picks its defines
+   * from the renderer then), so every program compiled here is the one the frame asks for. Never
+   * rejects: whatever isn't compiled here compiles at the first frame, as before.
+   */
+  private async precompile(): Promise<void> {
+    const r = this.renderer;
+    const before = r.getRenderTarget();
+    const draws: {
+      scene: THREE.Object3D;
+      camera: THREE.Camera;
+      target: THREE.WebGLRenderTarget | null;
+    }[] = [];
+    let target: THREE.WebGLRenderTarget | null = before;
+    const recorder = new Proxy(r, {
+      get: (renderer, key) => {
+        if (key === "render")
+          return (scene: THREE.Object3D, camera: THREE.Camera) =>
+            void draws.push({ scene, camera, target });
+        if (key === "setRenderTarget")
+          return (t: THREE.WebGLRenderTarget | null) => void (target = t);
+        if (key === "getRenderTarget") return () => target;
+        if (
+          key === "clear" ||
+          key === "clearColor" ||
+          key === "clearDepth" ||
+          key === "clearStencil"
+        )
+          return () => {};
+        const value = Reflect.get(renderer, key, renderer);
+        return typeof value === "function" ? value.bind(renderer) : value;
+      },
+    });
+    const composer = this.composer as unknown as { renderer: THREE.WebGLRenderer };
+    try {
+      composer.renderer = recorder;
+      this.updateTime();
+      this.composer.render(0);
+    } catch {
+      // Recorded as far as it got.
+    } finally {
+      composer.renderer = r;
+    }
+    try {
+      for (const d of draws) {
+        r.setRenderTarget(d.target);
+        await r.compileAsync(d.scene, d.camera);
+      }
+    } catch {
+      // Compiled at the first frame instead.
+    } finally {
+      r.setRenderTarget(before);
+    }
+  }
 
   private get segments(): number {
     // Scale detail down as waves multiply, so total geometry stays bounded.
