@@ -1,5 +1,12 @@
 # @wave3d/react
 
+## 0.11.7
+
+### Patch Changes
+
+- Updated dependencies [[`905cc89`](https://github.com/Amir-Abushanab/wave3d/commit/905cc899b2076eddb454fe47c838625128d197b3)]:
+  - @wave3d/core@0.11.7
+
 ## 0.11.6
 
 ### Patch Changes
