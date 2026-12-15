@@ -268,7 +268,8 @@ export function createWaveImpl(
     if (aborted) return; // destroyed while the backend loaded: build nothing
     // Read the staged config only now, so what set() staged while the backend loaded is in it.
     const full: StudioConfig = { ...core.createDefaultConfig(), ...staged };
-    const rendererOptions: WaveRendererOptions = { respectReducedMotion };
+    // precompile: the first frame waits for its shaders to compile in the background (init()).
+    const rendererOptions: WaveRendererOptions = { respectReducedMotion, precompile: true };
     const next = new Backend(container, full, rendererOptions);
     renderer = next;
     starting = true;
